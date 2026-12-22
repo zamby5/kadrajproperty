@@ -1,0 +1,77 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>KadrajEv</title>
+<meta name="theme-color" content="#121216"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#121216;color:#f4f5f7;font:15px Roboto,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 90px}
+main{max-width:480px;margin:auto;padding:14px}h1{font-size:24px}small{color:#9ca3af}
+.card{display:block;width:100%;background:#1c1c22;border:1px solid #2c2c34;border-radius:20px;padding:14px;margin-bottom:10px;color:inherit;text-align:left;font:inherit}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g .card{margin:0;text-align:center}.g b{display:block}.g span{font-size:36px}
+button,input,select{font:inherit}button{cursor:pointer}.b{border:0;border-radius:99px;background:#047857;color:#fff;padding:11px 16px;margin:3px}
+input:not([type=range]):not([type=checkbox]),select{width:100%;padding:11px;margin:4px 0;background:#121216;color:#fff;border:1px solid #555;border-radius:10px}input[type=range]{width:100%}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1a1c22;padding:8px 0 calc(8px + env(safe-area-inset-bottom))}nav button{flex:1;background:none;border:0;color:#9ca3af}nav .on{color:#00d26a;font-weight:700}
+#v{position:relative;background:#000;border-radius:14px;overflow:hidden}#v video{width:100%;display:block}
+#grid{position:absolute;inset:0;background:linear-gradient(90deg,transparent 33%,#fff5 33% 33.5%,transparent 33.5% 66%,#fff5 66% 66.5%,transparent 66.5%),linear-gradient(transparent 33%,#fff5 33% 33.5%,transparent 33.5% 66%,#fff5 66% 66.5%,transparent 66.5%)}
+img.t{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}canvas{width:100%;border-radius:12px}
+</style></head><body><main id="m"></main><nav id="n"></nav>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}},save=(k,v)=>{try{localStorage[k]=JSON.stringify(v)}catch{alert('Depolama alanı dolu')}};
+let S=load('set',{wm:'',logo:'',on:false,sens:3,auto:false,list:true}),C=load('crm',[]),ilan=load('ilan',''),stream,rec,tilt=null,roll=0,since=0,busy=false,prompt_,page='home';
+const db=new Promise((ok,no)=>{const r=indexedDB.open('kadrajev',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})};
+const put=async(blob)=>{await tx('readwrite',s=>s.add({blob,folder:ilan||'Genel',time:Date.now()}))};
+const img=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+const jpg=c=>new Promise(ok=>c.toBlob(ok,'image/jpeg',.93));
+async function mark(c){if(!S.on)return;const x=c.getContext('2d'),p=c.width*.025;
+ if(S.logo){const l=await img(S.logo),w=c.width*.18;x.drawImage(l,c.width-w-p,p,w,w*l.height/l.width)}
+ if(S.wm){x.font=`bold ${c.width*.035}px sans-serif`;x.textAlign='right';x.fillStyle='#fffc';x.shadowColor='#000';x.shadowBlur=6;x.fillText(S.wm,c.width-p,c.height-p)}}
+const stop=()=>{if(rec?.state==='recording')rec.stop();stream?.getTracks().forEach(t=>t.stop());stream=null};
+function file(blob){const e=blob.type.includes('video')?(blob.type.includes('mp4')?'mp4':'webm'):'jpg';return new File([blob],'kadrajev-'+Date.now()+'.'+e,{type:blob.type})}
+function download(f){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
+async function share(blob){const f=file(blob);if(navigator.canShare?.({files:[f]}))try{await navigator.share({files:[f]})}catch{}else download(f)}
+async function sensors(){try{if(DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch{}}
+addEventListener('deviceorientation',e=>{if(e.beta==null)return;tilt=e.beta;roll=e.gamma;const l=$('#lvl');if(!l)return;
+ const ok=Math.abs(e.gamma)<S.sens&&Math.abs(e.beta-90)<S.sens;l.textContent=ok?'✓ Telefon düz':`Yan ${e.gamma.toFixed(0)}° · Öne/arkaya ${(e.beta-90).toFixed(0)}°`;l.style.color=ok?'#00d26a':'#fbbf24';
+ if(!ok){since=0;busy=false}else if(S.auto&&!busy&&$('#mode').value==='foto'){since||=Date.now();if(Date.now()-since>1200){busy=true;shoot()}}});
+const tile=(i,t,d,p)=>`<button class="card" data-go="${p}"><span>${i}</span><b>${t}</b><small>${d}</small></button>`;
+async function go(p){stop();page=p;const m=$('#m');
+ $('#n').innerHTML=[['home','🏠 Ana Sayfa'],['gal','📁 İlanlarım'],['crm','👥 Müşteriler'],['set','⚙️ Ayarlar']].map(([k,t])=>`<button data-go="${k}" class="${k===p?'on':''}">${t}</button>`).join('');
+ if(p==='home'){const h=new Date().getHours();m.innerHTML=`<h1>${h<5?'İyi geceler':h<12?'Günaydın':h<18?'İyi günler':'İyi akşamlar'}! Bugün ne yapalım?</h1>${prompt_?'<button class="b" id="inst">⬇️ Uygulamayı yükle</button>':''}
+ <div class="card">Hangi ilan için çekiyorsunuz?<input id="ilan" value="${esc(ilan)}" placeholder="Örn. Kadıköy 3+1"><button class="b" id="gps">📍 Konumu yaz</button></div><div class="g">${tile('📷','Fotoğraf Çek','Terazi ve otomatik deklanşör','cam')}${tile('🎥','Video Çek','Sesli video kaydı','vid')}${tile('📐','Ölç','Oda m² ve yükseklik','olc')}${tile('🪄','Düzenle / Paylaş','Işık, renk, logo','gal')}</div>`;
+ $('#ilan').oninput=e=>save('ilan',ilan=e.target.value.trim());
+ $('#gps').onclick=()=>navigator.geolocation.getCurrentPosition(async({coords:c})=>{let a=c.latitude.toFixed(5)+', '+c.longitude.toFixed(5);try{const j=await(await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=tr&lat=${c.latitude}&lon=${c.longitude}`)).json();a=j.display_name.split(',').slice(0,3).join(',')}catch{}save('ilan',ilan=a);if(page==='home')$('#ilan').value=a},()=>alert('Konum alınamadı; izni kontrol edin'));
+ if(prompt_)$('#inst').onclick=async()=>{prompt_.prompt();await prompt_.userChoice;prompt_=null;go('home')}}
+ if(p==='cam'||p==='vid'){if(p==='cam'&&S.list)alert('Çekimden önce:\n• Tüm ışıkları aç\n• Dağınıklığı ve kişisel eşyaları kaldır\n• Kabloları gizle\n• Aynadaki yansımana dikkat et\n• Perdeleri aç\n• Tezgah ve lavaboları temizle');
+ m.innerHTML=`<div id="v"><video autoplay playsinline muted></video><div id="grid"></div></div><p id="lvl">Terazi sensörü bekleniyor</p><select id="mode">${p==='vid'?'<option value="video">Video</option>':'<option value="foto">Fotoğraf</option><option value="gece">Gece (12 kare ortalama)</option><option value="uzun">Uzun pozlama (60 kare)</option><option value="isik">Işık boyama</option>'}</select><div id="z"></div><button class="b" id="shot" style="width:100%">${p==='vid'?'● Kaydı başlat / durdur':'● Çek'}</button>
+ ${p==='cam'?'<label class="card">Telefonun kamerasıyla çek (en yüksek kalite)<input type="file" accept="image/*" capture="environment" id="nat"></label>':''}`;
+ await sensors();try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:3840},height:{ideal:2160}},audio:p==='vid'});if(page!==p){s.getTracks().forEach(t=>t.stop());return}stream=s}catch(e){$('#lvl').textContent='Kamera açılamadı. HTTPS adresi ve kamera iznini kontrol edin.';return}
+ $('video').srcObject=stream;const t=stream.getVideoTracks()[0],cap=t.getCapabilities?.()||{};
+ if(cap.zoom){$('#z').innerHTML=`Zoom<input type="range" min="${cap.zoom.min}" max="${cap.zoom.max}" step="0.1" value="${t.getSettings().zoom||1}">`;$('#z input').oninput=e=>t.applyConstraints({advanced:[{zoom:+e.target.value}]})}
+ if(cap.torch){let on=false;const b=document.createElement('button');b.className='b';b.textContent='🔦 Fener';b.onclick=()=>t.applyConstraints({advanced:[{torch:on=!on}]});$('#z').append(b)}
+ $('#shot').onclick=shoot;if(p==='cam')$('#nat').onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),i=await img(u),c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);await mark(c);await put(await jpg(c));go('gal')}}
+ if(p==='gal'){const all=await tx('readonly',s=>s.getAll());if(page!==p)return;const f=[...new Set(all.map(x=>x.folder))];
+ m.innerHTML=`<h1>İlanlarım</h1>${all.length?'':'<p>Henüz fotoğraf yok.</p>'}`+f.map(n=>`<h3>📁 ${esc(n)}</h3><div class="g">${all.filter(x=>x.folder===n).map(x=>`<button class="card" data-id="${x.id}">${x.blob.type.includes('video')?'<span>🎬</span><b>Video</b>':`<img class="t" src="${URL.createObjectURL(x.blob)}">`}</button>`).join('')}</div>`).join('');
+ m.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>edit(all.find(x=>x.id==b.dataset.id)))}
+ if(p==='olc'){await sensors();if(page!==p)return;m.innerHTML=`<h1>Ölç</h1><div class="card"><b>Oda alanı</b><input id="en" type="number" placeholder="En (m)"><input id="boy" type="number" placeholder="Boy (m)"><input id="yk" type="number" placeholder="Tavan yüksekliği (m)"><p id="alan"></p></div><div class="card"><b>Eğimle yükseklik (yaklaşık)</b><input id="h" type="number" value="1.5" aria-label="Telefon yüksekliği (m)"><small>Üstte telefonun yerden yüksekliği (m). Arka kamerayı önce nesnenin tabanına, sonra tepesine nişanlayın.</small><br><button class="b" id="a1">1. Taban</button><button class="b" id="a2">2. Tepe</button><p id="res"></p></div>`;
+ m.oninput=()=>{const a=$('#en')?.value*$('#boy')?.value;if($('#alan'))$('#alan').textContent=a?`${a.toFixed(2)} m²`+($('#yk').value?` · ${(a*$('#yk').value).toFixed(2)} m³`:''):''};
+ let d=0;const R=Math.PI/180;$('#a1').onclick=()=>{if(tilt==null||tilt>=89)return $('#res').textContent='Telefonu tabana doğru eğin (sensör gerekli)';d=$('#h').value/Math.tan((90-tilt)*R);$('#res').textContent=`Uzaklık ≈ ${d.toFixed(2)} m`};
+ $('#a2').onclick=()=>{$('#res').textContent=d?`Uzaklık ≈ ${d.toFixed(2)} m · Yükseklik ≈ ${(+$('#h').value+d*Math.tan((tilt-90)*R)).toFixed(2)} m`:'Önce tabanı ölçün'}}
+ if(p==='crm'){C.sort((a,b)=>(a.gun||'9').localeCompare(b.gun||'9'));m.innerHTML=`<h1>Müşterilerim</h1><form class="card"><select name="tur"><option>Müşteri</option><option>Portföy adayı</option></select><input name="ad" required placeholder="Ad soyad"><input name="tel" type="tel" placeholder="Telefon"><input name="not" placeholder="Ne istiyor / ev notu"><small>Arama günü</small><input name="gun" type="date"><button class="b">Kaydet</button></form>`+C.map((c,i)=>`<div class="card"><b>${esc(c.ad)}</b> <small>${esc(c.tur)} ${esc(c.gun)}</small><p>${esc(c.not)}</p>${c.tel?`<a class="b" href="tel:${esc(c.tel)}">Ara</a>`:''}<button class="b" data-del="${i}">Sil</button></div>`).join('');
+ $('form').onsubmit=e=>{e.preventDefault();C.push(Object.fromEntries(new FormData(e.target)));save('crm',C);go('crm')};m.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Silinsin mi?')){C.splice(b.dataset.del,1);save('crm',C);go('crm')}})}
+ if(p==='set'){m.innerHTML=`<h1>Ayarlar</h1><div class="card">Filigran metni<input id="wm" value="${esc(S.wm)}">Logo<input id="logo" type="file" accept="image/*"><label><input type="checkbox" id="on" ${S.on?'checked':''}> Filigran uygula</label></div><div class="card">Terazi hassasiyeti<select id="sens"><option value="6">Kolay</option><option value="3">Normal</option><option value="1.5">Hassas</option></select><label><input type="checkbox" id="auto" ${S.auto?'checked':''}> Otomatik deklanşör</label><br><label><input type="checkbox" id="list" ${S.list?'checked':''}> Çekim öncesi kontrol listesi</label></div><small>Veriler yalnızca bu cihazda saklanır.</small>`;
+ $('#sens').value=S.sens;m.querySelectorAll('input,select').forEach(e=>e.onchange=async()=>{if(e.type==='file'){const i=await img(URL.createObjectURL(e.files[0])),c=document.createElement('canvas');c.width=400;c.height=400*i.height/i.width;c.getContext('2d').drawImage(i,0,0,c.width,c.height);S.logo=c.toDataURL()}else S[e.id]=e.type==='checkbox'?e.checked:e.id==='sens'?+e.value:e.value;save('set',S)})}}
+async function shoot(){const v=$('video'),mode=$('#mode').value,b=$('#shot');if(!v?.videoWidth||b.disabled)return;
+ if(mode==='video'){if(rec?.state==='recording')return rec.stop();const parts=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>parts.push(e.data);rec.onstop=async()=>{await put(new Blob(parts,{type:rec.mimeType}));alert('Video İlanlarım klasörüne kaydedildi')};rec.start();return}
+ b.disabled=true;const c=document.createElement('canvas'),x=c.getContext('2d');c.width=v.videoWidth;c.height=v.videoHeight;const n={foto:1,gece:12,uzun:60,isik:90}[mode];
+ for(let i=0;i<n;i++){b.textContent=`Sabit tutun ${i+1}/${n}`;x.globalCompositeOperation=mode==='isik'&&i?'lighten':'source-over';x.globalAlpha=mode==='isik'?1:1/(i+1);x.drawImage(v,0,0);if(n>1)await new Promise(r=>setTimeout(r,80))}
+ x.globalAlpha=1;x.globalCompositeOperation='source-over';await mark(c);await put(await jpg(c));b.disabled=false;b.textContent='✓ Kaydedildi · Tekrar çek'}
+async function edit(r){const m=$('#m'),vid=r.blob.type.includes('video'),u=URL.createObjectURL(r.blob);
+ m.innerHTML=`${vid?`<video src="${u}" controls style="width:100%"></video>`:`<canvas></canvas>${['Parlaklık:br:50:150:100','Kontrast:co:50:150:100','Doygunluk:sa:0:180:100','Eğiklik:ro:-10:10:0'].map(s=>{const[t,id,a,b,v]=s.split(':');return`${t}<input type="range" id="${id}" min="${a}" max="${b}" step="0.5" value="${v}">`}).join('')}<button class="b" id="sv">Kopyayı kaydet</button>`}<button class="b" id="sh">Paylaş</button><button class="b" id="dl">İndir</button><button class="b" id="rm">Sil</button>`;
+ let c;if(!vid){const i=await img(u);c=$('canvas');c.width=i.width;c.height=i.height;const draw=()=>{const x=c.getContext('2d'),a=$('#ro').value*Math.PI/180,k=Math.cos(a)+Math.abs(Math.sin(a))*Math.max(c.width/c.height,c.height/c.width);x.save();x.filter=`brightness(${$('#br').value}%) contrast(${$('#co').value}%) saturate(${$('#sa').value}%)`;x.translate(c.width/2,c.height/2);x.rotate(a);x.scale(k,k);x.drawImage(i,-c.width/2,-c.height/2);x.restore()};draw();m.querySelectorAll('[type=range]').forEach(e=>e.oninput=draw);
+ $('#sv').onclick=async()=>{const blob=await jpg(c);await tx('readwrite',s=>s.add({blob,folder:r.folder,time:Date.now()}));go('gal')}}
+ const out=async()=>vid?r.blob:await jpg(c);$('#sh').onclick=async()=>share(await out());$('#dl').onclick=async()=>download(file(await out()));
+ $('#rm').onclick=async()=>{if(confirm('Silinsin mi?')){await tx('readwrite',s=>s.delete(r.id));go('gal')}}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){$('#m').oninput=null;go(b.dataset.go)}});
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;if(page==='home')go('home')});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+go('home');
+</script></body></html>
